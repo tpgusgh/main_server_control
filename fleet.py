@@ -842,10 +842,10 @@ def quality_tick():
     w = hostsec.wifi()
     db("INSERT INTO net_quality(ts,server,rtt_ms,ok,dbm) VALUES(?,?,?,?,?)",
        (int(time.time()), MAIN, ms, int(ok), (w or {}).get("dbm")))
-    mins = WATCH.observe(ok, time.time())
+    mins = WATCH.observe(ok, time.time(), None if ok else hostsec.gateway_ok())
     if mins:
-        drops = json.loads(_kv("wifi_drops_main") or "{}")
-        extra = f" 최근 24시간 와이파이 끊김 {drops.get('beacon_loss', 0)}회." if drops else ""
+        drops = hostsec.wifi_events(since=int(WATCH.started) - 60)
+        extra = f" {WATCH.cause} 장애 시간대 와이파이 신호 끊김 {drops['beacon_loss']}회, 연결 해제 {drops['disconnects']}회."
         raise_alert("net_down", "", "", f"중앙서버 네트워크가 약 {mins}분 끊겼다가 복구됐어요 — 그동안의 '서버 응답 없음'은 "
                                         f"중앙서버 쪽 문제였을 수 있어요.{extra}")
 

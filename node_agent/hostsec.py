@@ -554,12 +554,49 @@ def wifi() -> dict | None:
     return parse_wireless(_read("/proc/net/wireless"))
 
 
-def wifi_events(hours: int = 24) -> dict:
+def parse_wifi(out: str) -> dict:
+    """wpa_supplicant lines (journalctl -o short-unix). Beacon losses less than a minute apart are one episode."""
+    lost, last, disconnects = 0, None, 0
+    for line in out.splitlines():
+        if "CTRL-EVENT-BEACON-LOSS" in line:
+            try:
+                t = float(line.split(" ", 1)[0])
+            except ValueError:
+                continue
+            if last is None or t - last >= 60:
+                lost += 1
+            last = t
+        elif "CTRL-EVENT-DISCONNECTED" in line and "locally_generated=1" not in line:
+            disconnects += 1
+    return {"beacon_loss": lost, "disconnects": disconnects}
+
+
+def parse_gateway(route: str) -> str | None:
+    """/proc/net/route → IPv4 address of the default gateway."""
+    for line in route.splitlines()[1:]:
+        f = line.split()
+        if len(f) > 2 and f[1] == "00000000" and f[2] != "00000000":
+            return ".".join(str(b) for b in reversed(bytes.fromhex(f[2])))
+    return None
+
+
+def gateway_ok() -> bool:
+    """Does the router answer a ping? No default route (Wi-Fi gone) counts as no."""
+    gw = parse_gateway(_read("/proc/net/route"))
+    if not gw:
+        return False
+    try:
+        return subprocess.run(["ping", "-c", "2", "-W", "1", gw], capture_output=True, timeout=6).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def wifi_events(hours: int = 24, since: int | None = None) -> dict:
     """Wi-Fi drops from wpa_supplicant's journal: lost beacons (the router went silent) and disconnects that were
     not our own (a reboot disconnects on purpose, locally_generated=1)."""
-    out = _run(["journalctl", "-t", "wpa_supplicant", "--since", f"-{hours}h", "--no-pager", "-o", "cat"], timeout=15)
-    return {"beacon_loss": out.count("CTRL-EVENT-BEACON-LOSS"),
-            "disconnects": sum(1 for l in out.splitlines() if "CTRL-EVENT-DISCONNECTED" in l and "locally_generated=1" not in l)}
+    out = _run(["journalctl", "-t", "wpa_supplicant", "--since", f"@{since}" if since else f"-{hours}h",
+                "--no-pager", "-o", "short-unix"], timeout=15)
+    return parse_wifi(out)
 
 
 def internet_ok(timeout: float = 2.0) -> tuple[bool, float | None]:

@@ -566,6 +566,26 @@ class NetworkFeatures(unittest.TestCase):
         w.observe(False, 600)
         self.assertIsNone(w.observe(True, 660), "a single blip is not an outage")
 
+    def test_outage_cause_says_router_or_line(self):
+        import netwatch
+        for samples, want in (([True, True], "회선"), ([False, False], "와이파이"), ([False, True], "불안정"), ([None, None], "")):
+            w = netwatch.CentralWatch()
+            for i, gw in enumerate(samples):
+                w.observe(False, 60 * i, gw)
+            self.assertEqual(w.observe(True, 180), 3)
+            self.assertIn(want, w.cause) if want else self.assertEqual(w.cause, "")
+            self.assertEqual(w.started, 0)
+
+    def test_wifi_beacon_burst_counts_once_and_gateway_is_parsed(self):
+        from node_agent import hostsec
+        line = "{} host wpa_supplicant[1]: wlp2s0: CTRL-EVENT-{}\n"
+        out = "".join(line.format(t, "BEACON-LOSS") for t in ("100.1", "101.0", "105.2", "900.0"))
+        out += line.format("950.0", "DISCONNECTED bssid=x reason=4") + line.format("990.0", "DISCONNECTED locally_generated=1")
+        self.assertEqual(hostsec.parse_wifi(out), {"beacon_loss": 2, "disconnects": 1})
+        route = "Iface Destination Gateway\nwlp2s0 00000000 01DBA8C0 0003\nwlp2s0 00DBA8C0 00000000 0001\n"
+        self.assertEqual(hostsec.parse_gateway(route), "192.168.219.1")
+        self.assertIsNone(hostsec.parse_gateway("Iface Destination Gateway\n"))
+
     def test_node_is_not_called_down_while_our_own_internet_is_down(self):
         import asyncio
         from unittest import mock
