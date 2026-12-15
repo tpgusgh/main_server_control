@@ -39,6 +39,8 @@
     <div class="power-bar"><span class="muted">이 서버 전원</span>
       <button class="btn" type="button" id="btnReboot">재부팅</button><button class="btn danger" type="button" id="btnPoweroff">서버 종료</button></div>
     <div class="grid tiles" id="tiles"></div>
+    <div class="section-title"><h2>서버 건강</h2><span class="sub">디스크(SMART) · 마지막 부팅 · 네트워크 · 패키지 · 최근 하드웨어 이벤트</span></div>
+    <div class="card"><ul class="sec-facts" id="localHealth"></ul></div>
 
     <div class="section-title">
       <h2>부하 기록</h2><span class="sub">10초 간격 수집 · 최근 24시간 보관</span>
@@ -111,6 +113,8 @@
         <thead><tr><th>서버</th><th class="r">응답시간 평균 / 최대</th><th class="r">끊김(손실)</th><th class="r">와이파이 신호</th><th class="r">와이파이 끊김(24시간)</th></tr></thead>
         <tbody id="netRows"></tbody>
       </table></div>
+      <div class="section-title"><h2>최근 인터넷 끊김</h2><span class="sub">중앙서버 인터넷이 끊겼다 복구된 기록 · 최근 14일 · 원인 추정 포함</span></div>
+      <div class="card"><ul class="plain" id="netOutages"></ul></div>
 
       <div class="section-title"><h2>디스크 건강</h2><span class="sub">SMART · 한 시간마다 읽음 · 수명·오류·온도</span></div>
       <div class="card table-wrap"><table>

@@ -1412,7 +1412,9 @@ async function loadHealth() {
 }
 
 async function loadNetQuality() {
-  const { rows } = await api("/api/netquality");
+  const { rows, outages } = await api("/api/netquality");
+  put($("netOutages"), outages.length ? outages.map((o) => h("li", {}, h("span", { class: "num muted" }, `${fmtDateTime(o.ts)} `), o.message))
+    : h("li", { class: "muted" }, "최근 14일 동안 끊김이 없었어요 ✅"));
   fill($("netRows"), rows.map((r) => {
     const sig = r.dbm == null ? h("span", { class: "muted" }, "유선/없음")
       : h("span", { class: `pill ${r.dbm <= -75 ? "crit" : r.dbm <= -67 ? "warn" : "good"}` }, `${r.dbm} dBm`);
@@ -1600,18 +1602,19 @@ $("ndRange").addEventListener("click", (e) => {
   loadNodeMetrics().catch((err) => toast(err.message, true));
 });
 
-/** One-glance health of the selected server, from the same data the 서버 목록 tab shows for every server. */
+/** One-glance health of the selected server (central or remote), from the same data the 서버 목록 tab shows for every server. */
 async function loadNodeHealth() {
-  const nid = currentNode, key = `node:${nid}`;
-  if (nid == null) return;
-  const [hl, nq, fl] = await Promise.all([api("/api/health"), api("/api/netquality"), api("/api/fleet")]);
+  const nid = currentNode, key = nid == null ? "main" : `node:${nid}`;
+  const [hl, nq, fl, hs] = await Promise.all([api("/api/health"), api("/api/netquality"), api("/api/fleet"), nid == null ? api("/api/hoststatus") : null]);
   if (nid !== currentNode) return;
   const row = (ok, k, v) => h("li", {}, h("span", { class: `pill ${ok === null ? "" : ok ? "good" : "crit"}` }, ok === null ? "정보" : ok ? "양호" : "주의"), h("b", {}, k), " — ", v);
   const r = hl.rows.find((x) => x.server === key), q = nq.rows.find((x) => x.server === key);
   const devs = (r && r.smart && r.smart.devices) || [];
   const kern = hl.kernel.filter((e) => e.server === key);
-  const n = nodeCache && nodeCache.id === nid ? nodeCache : null, upd = n && n.data && n.data.updates, last = fl.apt_last && n && n.data && n.data.host_facts && n.data.host_facts.apt_last;
-  put($("ndHealth"), [
+  const n = nodeCache && nodeCache.id === nid ? nodeCache : null;
+  const upd = nid == null ? hs.updates : n && n.data && n.data.updates;
+  const last = nid == null ? fl.apt_last.main : n && n.data && n.data.host_facts && n.data.host_facts.apt_last;
+  put($(nid == null ? "localHealth" : "ndHealth"), [
     !r || !r.smart ? row(null, "디스크(SMART)", "아직 점검 정보가 없어요 — 최신 에이전트와 sm-block 필요")
       : !r.smart.installed ? row(null, "디스크(SMART)", "smartmontools 가 설치돼 있지 않아요 — sudo apt install smartmontools")
       : devs.length ? devs.map((d) => row(d.level === "ok", `디스크 ${d.dev}`, `${d.model || ""} · ${d.level === "ok" ? "정상" : d.notes.join(" · ")}${d.wear != null ? ` · 수명 사용 ${d.wear}%` : ""}${d.temp != null ? ` · ${d.temp}°C` : ""}`))
@@ -1952,7 +1955,7 @@ $("ndPoweroff").addEventListener("click", () => nodeCache && openPower("poweroff
 // ---------------------------------------------------------------- tabs & polling
 
 let activeTab = "overview";
-const TAB_LOADERS = { overview: () => Promise.all([loadStatus(), loadMetrics(), loadEvents(), loadHomeDu()]), servers: loadServers, services: loadServices,
+const TAB_LOADERS = { overview: () => Promise.all([loadStatus(), loadMetrics(), loadEvents(), loadHomeDu(), loadNodeHealth()]), servers: loadServers, services: loadServices,
   network: loadNetwork, ai: () => Promise.all([loadAi(), loadMemory(), loadChats(), loadCases(), loadLessons()]), access: loadAccess, security: loadSecurity };
 
 function selectTab(name) {
