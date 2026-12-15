@@ -1250,7 +1250,14 @@ function portEditor(srv, key, title) {
 
 async function loadGuard() {
   const r = await api("/api/guard");
-  fill($("guardRows"), r.servers.map((srv) => {
+  if (currentNode != null) {  // a remote server's own security tab: just its row
+    fill($("rGuardRows"), r.servers.filter((s) => s.node === currentNode).map(guardRow), 6, "");
+    return;
+  }
+  fill($("guardRows"), r.servers.map(guardRow), 6, "");
+  guardExtras(r);
+}
+function guardRow(srv) {
     const g = srv.guard;
     if (!g) return h("tr", {}, h("td", {}, h("b", {}, srv.name)), h("td", { colspan: "5" }, h("span", { class: "muted" },
       srv.node != null && verLt(srv.version, "2.1") ? `에이전트 2.1 + 최신 sm-block 필요 (지금 ${srv.version || "?"}) — 서버 목록의 업데이트 안내 참고`
@@ -1265,7 +1272,8 @@ async function loadGuard() {
       h("td", {}, g.lockdown ? h("span", { class: "muted" }, "모드 켜짐 — 허용 외 전부") : portEditor(srv, "internal_tcp", "내부 전용 TCP 포트 (인터넷 출발만 차단)")),
       h("td", { class: "r num" }, `${st.closed ?? 0} · 과다 ${st.flood ?? 0}`),
       h("td", { class: "muted" }, `분당 새 연결 ${g.rate}회 넘으면 차단`));
-  }), 6, "");
+}
+function guardExtras(r) {
   const ok = new Set(r.public_ok);
   fill($("tunnelRows"), r.tunnels.map((t) => h("tr", {},
     h("td", { class: "mono" }, t.host), h("td", {}, `${t.server} → `, h("span", { class: "mono" }, t.service)),
@@ -1419,7 +1427,8 @@ async function loadNetQuality() {
 async function loadIntegrity() {
   const f = await api("/api/fleet");
   const base = Object.keys(f.baselines).length;
-  fill($("integrityRows"), f.changes.map((c) => h("tr", {},
+  const remote = currentNode != null, name = remote && nodeCache && nodeCache.id === currentNode ? nodeCache.name : null;
+  fill($(remote ? "rIntegrityRows" : "integrityRows"), f.changes.filter((c) => !remote || c.name === name).map((c) => h("tr", {},
     h("td", { class: "num" }, fmtDateTime(c.ts)), h("td", {}, c.name),
     h("td", {}, h("ul", { class: "plain" }, c.changes.map((x) => h("li", {}, x)))))), 3,
     base ? `변경 없음 · 서버 ${base}대의 기준 상태와 비교 중` : "첫 기준 상태를 기록하는 중입니다 (1시간 안)");
@@ -1476,13 +1485,13 @@ function serverCard(n, isLocal) {
 }
 
 async function loadServers() {
-  if (currentNode == null) loadSites().catch(() => {});
   const d = await api("/api/nodes");
   if (d.local.ts_ip && d.local.ts_ip !== DASHBOARD_TS_IP) {
     DASHBOARD_TS_IP = d.local.ts_ip;
     $("installCmd").textContent = `bash ~/node_agent/install.sh ${DASHBOARD_TS_IP}`;
   }
-  if (currentNode == null && !$("serverListView").classList.contains("hidden")) { loadFleet(d).catch(() => {}); loadNetQuality().catch(() => {}); loadHealth().catch(() => {}); }
+  // the list view (fleet table, network quality, disk health, power, sites) covers every server: load it whichever server is selected
+  if (!$("serverListView").classList.contains("hidden")) { loadFleet(d).catch(() => {}); loadNetQuality().catch(() => {}); loadHealth().catch(() => {}); loadSites().catch(() => {}); }
   const local = h("div", { class: "local-wrap" }, serverCard(d.local, true),
     h("button", { class: "link-btn", onclick: (e) => { e.stopPropagation(); editServer(d.local, true); } }, "정보 수정"));
   $("serverCards").replaceChildren(local, ...d.nodes.map((n) => serverCard(n, false)));
@@ -1591,9 +1600,33 @@ $("ndRange").addEventListener("click", (e) => {
   loadNodeMetrics().catch((err) => toast(err.message, true));
 });
 
+/** One-glance health of the selected server, from the same data the 서버 목록 tab shows for every server. */
+async function loadNodeHealth() {
+  const nid = currentNode, key = `node:${nid}`;
+  if (nid == null) return;
+  const [hl, nq, fl] = await Promise.all([api("/api/health"), api("/api/netquality"), api("/api/fleet")]);
+  if (nid !== currentNode) return;
+  const row = (ok, k, v) => h("li", {}, h("span", { class: `pill ${ok === null ? "" : ok ? "good" : "crit"}` }, ok === null ? "정보" : ok ? "양호" : "주의"), h("b", {}, k), " — ", v);
+  const r = hl.rows.find((x) => x.server === key), q = nq.rows.find((x) => x.server === key);
+  const devs = (r && r.smart && r.smart.devices) || [];
+  const kern = hl.kernel.filter((e) => e.server === key);
+  const n = nodeCache && nodeCache.id === nid ? nodeCache : null, upd = n && n.data && n.data.updates, last = fl.apt_last && n && n.data && n.data.host_facts && n.data.host_facts.apt_last;
+  put($("ndHealth"), [
+    !r || !r.smart ? row(null, "디스크(SMART)", "아직 점검 정보가 없어요 — 최신 에이전트와 sm-block 필요")
+      : !r.smart.installed ? row(null, "디스크(SMART)", "smartmontools 가 설치돼 있지 않아요 — sudo apt install smartmontools")
+      : devs.length ? devs.map((d) => row(d.level === "ok", `디스크 ${d.dev}`, `${d.model || ""} · ${d.level === "ok" ? "정상" : d.notes.join(" · ")}${d.wear != null ? ` · 수명 사용 ${d.wear}%` : ""}${d.temp != null ? ` · ${d.temp}°C` : ""}`))
+      : row(null, "디스크(SMART)", "점검할 디스크가 없어요"),
+    r && r.boot ? row(true, "마지막 부팅", `${fmtDateTime(r.boot.time)} · ${r.boot.lines.join(" · ")}`) : row(null, "마지막 부팅", "정보 없음 (에이전트 2.6 필요)"),
+    q ? row(q.loss_pct == null || q.loss_pct < 1, "네트워크 (24시간)", `응답 ${q.avg_ms ?? "–"} / ${q.max_ms ?? "–"} ms · 끊김 ${q.loss_pct ?? "–"}%${q.dbm != null ? ` · 와이파이 ${q.dbm} dBm` : " · 유선"}`) : null,
+    upd ? row(!upd.security, "패키지", `${updatesText(upd)}${last ? ` · 마지막 설치 ${fmtWhen(last.ts)} (${last.auto ? "자동" : "수동"} ${last.n}개)` : ""}`) : null,
+    row(!kern.length, "하드웨어 이벤트", kern.length ? `${kern.length}건 — 최근: ${KERNEL_SHORT[kern[0].kind] || kern[0].kind} (${fmtDateTime(kern[0].ts)})` : "최근 이상 징후 없음"),
+  ].flat().filter(Boolean));
+}
+
 async function loadNodeMetrics() {
   if (currentNode == null) return;
   const nid = currentNode;
+  loadNodeHealth().catch(() => {});
   api(`/api/nodes/${nid}/events`).then((ev) => nid === currentNode && renderLoadEvents(ev, "nd")).catch(() => {});
   const m = await api(`/api/nodes/${nid}/metrics?hours=${ndHours}`);
   const P = m.points, b = m.bucket;
@@ -1765,6 +1798,8 @@ function renderNodeAccess(n) {
 }
 
 async function renderNodeSecurity(n) {
+  loadGuard().catch(() => {});
+  loadIntegrity().catch(() => {});
   const d = n.data || {}, hf = d.host_facts || {}, sec = hf.security, x = d.now || {};
   const exposed = (x.ports || []).filter((p) => p.public);
   const fails = (hf.ssh || []).filter((e) => e.event !== "login_ok" && e.ts > Date.now() / 1000 - 86400);
@@ -1777,7 +1812,7 @@ async function renderNodeSecurity(n) {
     fact(sec.firewall === "on", "방화벽(ufw)", sec.firewall === "on" ? "켜짐" : "꺼짐"),
     fact(fails.length < 5, "SSH 로그인 실패 (24시간)", hf.ssh === null ? "로그 읽기 권한 없음" : `${fails.length}회`),
     fact(exposed.every((p) => p.port === 22 || /^(100\.|fd7a:115c:a1e0:)/.test(p.ip)), "외부 노출 포트",
-      exposed.length ? exposed.map((p) => `${p.port}${p.process ? `(${p.process})` : ""}`).join(", ") : "없음"),
+      exposed.length ? [...new Set(exposed.map((p) => `${p.port}${p.process ? `(${p.process})` : ""}`))].join(", ") : "없음"),
     fact(!sec.reboot_required, "재부팅 필요", sec.reboot_required ? "예 — 업데이트 적용을 위해 재부팅 필요" : "아니오"),
     d.updates ? fact(!d.updates.security && d.updates.auto_security, "업데이트", updatesText(d.updates))
       : h("li", {}, h("span", { class: "pill" }, "정보"), h("b", {}, "업데이트"), " — ", agentBelow(d.version, 7) ? "에이전트 1.7 이상에서 표시" : "확인 중…"),
