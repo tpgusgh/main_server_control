@@ -197,6 +197,8 @@
           <button class="btn" id="ndRename">정보 수정</button><button class="btn danger" id="ndDelete">목록에서 삭제</button></div>
       </div>
       <div class="grid tiles" id="ndTiles"></div>
+      <div class="section-title"><h2>서버 건강</h2><span class="sub">디스크(SMART) · 마지막 부팅 · 네트워크 · 패키지 · 최근 하드웨어 이벤트</span></div>
+      <div class="card"><ul class="sec-facts" id="ndHealth"></ul></div>
       <div class="section-title"><h2>부하 기록</h2><span class="sub">10초 간격 수집 · 최근 24시간 보관</span>
         <div class="right"><div class="seg" id="ndRange">
           <button data-h="1">1시간</button><button data-h="6">6시간</button><button data-h="24" aria-pressed="true">24시간</button>
@@ -474,6 +476,16 @@
       <div class="card table-wrap"><table>
         <thead><tr><th>IP / 대역</th><th>차단 시각</th><th>사유</th><th class="r"></th></tr></thead>
         <tbody id="rHostBlocks"></tbody>
+      </table></div>
+      <div class="section-title"><h2>외부 노출 차단</h2><span class="sub">인터넷(공인 IP)에서 들어오는 연결만 막음 · LAN·Tailscale은 그대로 · SSH는 항상 열림</span></div>
+      <div class="card table-wrap"><table class="fleet">
+        <thead><tr><th>서버</th><th>외부 차단 모드</th><th>인터넷 허용 포트</th><th>내부 전용 포트</th><th class="r">막은 연결</th><th></th></tr></thead>
+        <tbody id="rGuardRows"></tbody>
+      </table></div>
+      <div class="section-title"><h2>설정 변경 감지</h2><span class="sub">매시간 사용자·sudo·SSH 키·cron·부팅 서비스·SSH 설정·열린 포트를 비교 · 바뀌면 AI가 조사</span></div>
+      <div class="card table-wrap"><table>
+        <thead><tr><th>시각</th><th>서버</th><th>변경 내용</th></tr></thead>
+        <tbody id="rIntegrityRows"></tbody>
       </table></div>
       <div class="section-title"><h2>AI 자동 조치</h2><span class="sub">이 서버에서 AI가 처리했거나 알린 것</span></div>
       <div class="card table-wrap"><table>
