@@ -586,6 +586,21 @@ class NetworkFeatures(unittest.TestCase):
         self.assertEqual(hostsec.parse_gateway(route), "192.168.219.1")
         self.assertIsNone(hostsec.parse_gateway("Iface Destination Gateway\n"))
 
+    def test_apt_history_last_run_tells_auto_from_manual(self):
+        import time
+        from node_agent import hostsec
+        log = ("Start-Date: 2026-12-13  06:02:24\nCommandline: /usr/bin/unattended-upgrade\n"
+               "Upgrade: a:amd64 (1, 2), b:amd64 (1, 2)\nEnd-Date: 2026-12-13  06:02:30\n\n"
+               "Start-Date: 2026-12-15  01:59:28\nCommandline: apt-get upgrade -y -q\n"
+               "Upgrade: tailscale:amd64 (1.1, 1.2)\nEnd-Date: 2026-12-15  02:00:00\n\n"
+               "Start-Date: 2026-12-15  03:00:00\nCommandline: apt-get update\nEnd-Date: 2026-12-15  03:00:01\n")
+        last = hostsec.parse_apt_history(log)
+        self.assertEqual((last["auto"], last["n"]), (False, 1), "plain apt-get update installs nothing and is skipped")
+        self.assertEqual(last["ts"], int(time.mktime((2026, 12, 15, 1, 59, 28, 0, 0, -1))))
+        auto = hostsec.parse_apt_history(log.split("\n\n")[0])
+        self.assertEqual((auto["auto"], auto["n"]), (True, 2))
+        self.assertIsNone(hostsec.parse_apt_history(""))
+
     def test_node_is_not_called_down_while_our_own_internet_is_down(self):
         import asyncio
         from unittest import mock

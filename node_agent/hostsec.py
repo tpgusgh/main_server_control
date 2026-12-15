@@ -352,6 +352,26 @@ def request_upgrade():
     return _request({"op": "upgrade"}, wait=3.0)
 
 
+def parse_apt_history(text: str) -> dict | None:
+    """Newest run in apt's history.log that installed something: {"ts", "auto" (unattended-upgrade), "n"}."""
+    import time
+    for block in reversed(text.strip().split("\n\n")):
+        f = dict(l.split(": ", 1) for l in block.splitlines() if ": " in l)
+        n = len(re.findall(r"\([^)]*\)", f.get("Upgrade", "") + f.get("Install", "")))
+        if n and f.get("Start-Date"):
+            try:
+                ts = int(time.mktime(time.strptime(f["Start-Date"].replace("  ", " "), "%Y-%m-%d %H:%M:%S")))
+            except ValueError:
+                continue
+            return {"ts": ts, "auto": "unattended-upgrade" in f.get("Commandline", ""), "n": n}
+    return None
+
+
+def apt_last() -> dict | None:
+    """When packages were last installed here, and whether Ubuntu's automatic updates did it (this month's log only)."""
+    return parse_apt_history(_read("/var/log/apt/history.log"))
+
+
 def upgraded_since(ts: float) -> bool:
     """An upgrade finished after `ts` → cached apt counts are stale (re-read now, not at the next hourly check)."""
     return ((upgrade_status() or {}).get("finished") or 0) > ts
