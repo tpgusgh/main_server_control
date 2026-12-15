@@ -22,6 +22,7 @@ from routes_ai import analyst
 @asynccontextmanager
 async def lifespan(_app):
     await asyncio.to_thread(sampler.sample)
+    monitor.updates_cached()  # starts the slow apt check in the background
     tasks = [asyncio.create_task(sampler_loop()), asyncio.create_task(analyst.loop()), asyncio.create_task(hub.loop()),
              asyncio.create_task(sites.loop()), asyncio.create_task(fleet.loop()), asyncio.create_task(secops.loop()),
              asyncio.create_task(discord_bot.run())]

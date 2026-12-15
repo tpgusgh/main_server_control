@@ -890,7 +890,9 @@ def netquality(request: Request):
                      "avg_ms": round(r["avg"]) if r["avg"] is not None else None,
                      "max_ms": round(r["mx"]) if r["mx"] is not None else None,
                      "dbm": last["dbm"] if last else None, "drops": drops})
-    return {"rows": rows}
+    outages = [{"ts": r["ts"], "message": r["message"]} for r in
+               db("SELECT ts, message FROM alerts WHERE kind='net_down' AND ts>=? ORDER BY ts DESC LIMIT 8", (int(time.time()) - 14 * 86400,))]
+    return {"rows": rows, "outages": outages}
 
 
 def quiet_digest():
