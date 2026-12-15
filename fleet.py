@@ -581,7 +581,7 @@ def fleet(request: Request):
     return {"uptime": {"this": {"month": this, "rows": uptime(this)}, "last": {"month": last, "rows": uptime(last)}},
             "forecast": forecasts(), "changes": changes,
             "baselines": {r["server"]: r["ts"] for r in db("SELECT server, ts FROM integrity")},
-            "agent_latest": AGENT_LATEST, "macs": macs, "upgrade": {MAIN: hostsec.upgrade_status()}}
+            "agent_latest": AGENT_LATEST, "macs": macs, "upgrade": {MAIN: hostsec.upgrade_status()}, "apt_last": {MAIN: hostsec.apt_last()}}
 
 
 def _node(nid: int) -> dict:

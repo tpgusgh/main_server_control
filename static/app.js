@@ -1136,11 +1136,12 @@ function diskText(f) {
   return h("span", { class: f.days_left <= 14 ? "pill crit" : f.days_left <= 60 ? "pill warn" : "" },
     `${f.now}% · 약 ${Math.round(f.days_left)}일 뒤 95% (하루 +${f.per_day}%)`);
 }
-function upgradeText(u, upd) {
+function upgradeText(u, upd, last) {
   if (u && u.state === "running") return h("span", { class: "pill warn" }, `업그레이드 중 (${fmtWhen(u.started)}~)`);
+  const lastLine = last ? h("div", { class: "muted" }, `마지막 설치 ${fmtWhen(last.ts)} · ${last.n}개 · ${last.auto ? "자동(우분투 자동 업데이트)" : "수동"}`) : null;
   const base = upd && upd.pending != null ? `대기 ${upd.pending}개${upd.security ? ` · 보안 ${upd.security}` : ""}${upd.phased ? ` · 단계적 배포 ${upd.phased}` : ""}${upd.reboot_required ? " · 재부팅 필요" : ""}` : "–";
-  if (u && u.finished) return h("span", {}, base, h("div", { class: "muted" }, `${u.state === "done" ? "완료" : "실패"} ${fmtWhen(u.finished)}${u.upgraded ? ` · ${u.upgraded}개 설치` : ""}`));
-  return base;
+  if (u && u.finished) return h("span", {}, base, h("div", { class: "muted" }, `${u.state === "done" ? "완료" : "실패"} ${fmtWhen(u.finished)}${u.upgraded ? ` · ${u.upgraded}개 설치` : ""}`), lastLine);
+  return h("span", {}, base, lastLine);
 }
 function copyBlock(text) {
   const btn = h("button", { class: "btn primary", type: "button", onclick: async () => {
@@ -1182,10 +1183,10 @@ async function loadFleet(d) {
   const [f, hs] = await Promise.all([api("/api/fleet"), api("/api/hoststatus").catch(() => null)]);
   const find = (rows, key) => rows.find((x) => x.server === key);
   const fc = Object.fromEntries(f.forecast.map((x) => [x.server, x]));
-  const rows = [{ key: "main", name: d.local.name, online: true, updates: hs && hs.updates, upgrade: f.upgrade.main, local: true }]
+  const rows = [{ key: "main", name: d.local.name, online: true, updates: hs && hs.updates, upgrade: f.upgrade.main, apt_last: f.apt_last.main, local: true }]
     .concat(d.nodes.map((n) => ({ key: `node:${n.id}`, id: n.id, name: n.name, address: n.address, online: n.online,
       user: n.data && (n.data.user || ((n.data.host_facts && n.data.host_facts.sessions) || []).map((x) => x.name).find(Boolean)),
-      version: n.data && n.data.version, updates: n.data && n.data.updates, upgrade: n.data && n.data.host_facts && n.data.host_facts.upgrade,
+      version: n.data && n.data.version, updates: n.data && n.data.updates, upgrade: n.data && n.data.host_facts && n.data.host_facts.upgrade, apt_last: n.data && n.data.host_facts && n.data.host_facts.apt_last,
       macs: f.macs[`node:${n.id}`] })));
   const pct = (x) => (x ? h("span", { class: x.pct < 99 ? "pill warn" : "" }, `${x.pct}%`) : h("span", { class: "muted" }, "–"));
   fill($("fleetRows"), rows.map((r) => {
@@ -1198,7 +1199,7 @@ async function loadFleet(d) {
         h("span", { class: "num" }, r.version || "–")),
       h("td", { class: "r num" }, pct(t)), h("td", { class: "r num" }, pct(l)),
       h("td", { class: "r num" }, t ? `${t.outages}회${t.longest ? ` · 최장 ${fmtDur(t.longest)}` : ""}` : "–"),
-      h("td", {}, diskText(fc[r.key])), h("td", {}, upgradeText(r.upgrade, r.updates)),
+      h("td", {}, diskText(fc[r.key])), h("td", {}, upgradeText(r.upgrade, r.updates, r.apt_last)),
       h("td", { class: "actions" },
         r.online ? h("button", { class: "btn", disabled: (r.upgrade && r.upgrade.state === "running") || (!r.local && verLt(r.version, "2.0")),
           title: !r.local && verLt(r.version, "2.0") ? "에이전트 2.0 이상 필요" : "", onclick: () => upgradeServer(r) }, "업그레이드") : null,

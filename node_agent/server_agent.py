@@ -10,6 +10,7 @@ Standard library only (no pip install needed). Security model:
 """
 import hmac
 import ipaddress
+import errno
 import json
 import os
 import re
@@ -24,7 +25,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # hostsec.py ships next to this file
 import hostsec  # noqa: E402
 
-VERSION = "2.7"
+VERSION = "2.8"
 CONFIG_PATH = Path(os.environ.get("AGENT_CONFIG", Path(__file__).resolve().parent / "config.json"))
 UNIT_RE = re.compile(r"^[A-Za-z0-9@._-]+\.service$")
 SAMPLE_INTERVAL = 10
@@ -271,7 +272,7 @@ class Sampler(threading.Thread):
             self._host_t = now
             self.host = {"ssh": hostsec.ssh_events(), "sessions": login_sessions(), "security": hostsec.security_facts(),
                          "power": power_state(), "blocker": hostsec.blocked(),  # None = install-blocker.sh not run
-                         "macs": hostsec.macs(), "upgrade": hostsec.upgrade_status(), "guard": hostsec.guard_status()}
+                         "macs": hostsec.macs(), "upgrade": hostsec.upgrade_status(), "apt_last": hostsec.apt_last(), "guard": hostsec.guard_status()}
 
     def collect_health(self):
         h = {"wifi_drops": hostsec.wifi_events(), "kernel": hostsec.kernel_events(), "boot": hostsec.boot_info()}
@@ -623,7 +624,14 @@ if __name__ == "__main__":
     sampler.start()
     bind, port = cfg["bind"], int(cfg.get("port", 8101))
     ThreadingHTTPServer.address_family = socket.AF_INET6 if ":" in bind else socket.AF_INET
-    srv = ThreadingHTTPServer((bind, port), Handler)
+    for attempt in range(30):  # right after boot the Tailscale address may not exist yet: wait instead of crashing
+        try:
+            srv = ThreadingHTTPServer((bind, port), Handler)
+            break
+        except OSError as e:
+            if e.errno != errno.EADDRNOTAVAIL or attempt == 29:
+                raise
+            time.sleep(2)
     print(f"server-agent {VERSION} listening on {bind}:{port} (scope={SCOPE})", flush=True)
     try:
         srv.serve_forever()
